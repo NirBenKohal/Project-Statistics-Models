@@ -3,16 +3,6 @@
 # Mobile game in-app purchases: is spending related to total game time?
 # Group: Nir Ben Kohal, Yotam Krispil, Itai Menes
 #
-# This script reproduces every number, table and figure in the A1+A2 report.
-#
-# How to run:
-#   1. Put this script and the folder "data/" (with "Template ProjectSMN.xlsx")
-#      in the same project folder.
-#   2. In RStudio: Session > Set Working Directory > To Source File Location
-#      (or open the folder as an RStudio Project).
-#   3. Run the whole script (Ctrl+Shift+Enter / Cmd+Shift+Enter).
-#   Figures are saved to "figures/".
-#
 # Data: Kaggle, "Mobile game in-app purchases dataset 2025"
 #   https://www.kaggle.com/datasets/pratyushpuri/mobile-game-in-app-purchases-dataset-2025
 # Preparation already done in Excel before this script (see report, A1 section 4):
@@ -27,6 +17,13 @@
 # ---- 0. Packages -------------------------------------------------------------
 if (!requireNamespace("readxl", quietly = TRUE)) install.packages("readxl")
 library(readxl)
+
+if (!requireNamespace("ggplot2", quietly = TRUE)) install.packages("ggplot2")
+library(ggplot2)
+
+if (!requireNamespace("dplyr", quietly = TRUE)) install.packages("dplyr")
+library(dplyr)
+
 
 dir.create("figures", showWarnings = FALSE)
 
@@ -91,6 +88,7 @@ cat("Predicted difference for $100 more:", round(100 * b1, 2), "minutes\n")
 cat("p-value:", round(summary(m1)$coefficients[2, 4], 3), "\n")
 cat("R-squared:", signif(summary(m1)$r.squared, 2), "\n")
 
+
 # ---- 5. Additional regression (A2, Step 3) ----------------------------------
 # TotalGameTime_i = a0 + a1 * FirstPurchaseDaysAfterInstall_i + v_i
 m2 <- lm(TotalGameTime ~ FirstPurchaseDaysAfterInstall, data = df)
@@ -129,29 +127,59 @@ cat("Standard errors in parentheses.\n")
 write.csv(tab, "figures/table1_regressions.csv", row.names = FALSE)
 
 # ---- 7. Diagnostic plots (A2, Step 4) ---------------------------------------
-pt_col <- adjustcolor("#2B5C9A", alpha.f = 0.35)
-line_col <- "#C0392B"
 
-# Figure 1: scatter of y against x with fitted line
-png("figures/fig1_scatter.png", width = 1950, height = 1080, res = 220)
-par(mar = c(4.5, 4.5, 1, 1))
-plot(df$InAppPurchaseAmount, df$TotalGameTime, pch = 16, cex = 0.6, col = pt_col,
-     xlab = "In-app purchase amount (USD)", ylab = "Total game time (minutes)", las = 1)
-abline(m1, col = line_col, lwd = 3)
-invisible(dev.off())
+# Figure 1: scatter plot with the regression line
+p1 <- ggplot(df, aes(x = InAppPurchaseAmount, y = TotalGameTime)) +
+  geom_point(color = "steelblue", alpha = 0.35) +
+  geom_smooth(method = "lm", se = FALSE, color = "red") +
+  labs(title = "All players",
+       x = "In-app purchase amount (USD)",
+       y = "Total game time (minutes)") +
+  theme_minimal()
+
+# Same plot, zoomed in on players who spent up to $20
+p1_zoom <- p1 +
+  coord_cartesian(xlim = c(0, 20)) +
+  labs(title = "Zoom: up to $20")
+
+# Show the plots
+p1
+p1_zoom
+
+# Save the plots
+ggsave("figures/fig1_scatter.png", p1, width = 8, height = 5, dpi = 220)
+ggsave("figures/fig1_zoom.png", p1_zoom, width = 8, height = 5, dpi = 220)
 
 # Figure 2: residuals vs fitted (a) and residuals vs x (b)
-png("figures/fig2_residuals.png", width = 1950, height = 960, res = 220)
-par(mfrow = c(1, 2), mar = c(4.5, 4.5, 2, 1))
-plot(fitted(m1), resid(m1), pch = 16, cex = 0.6, col = pt_col, las = 1,
-     main = "(a) Residuals vs. fitted",
-     xlab = "Fitted values (minutes)", ylab = "Residuals (minutes)")
-abline(h = 0, col = line_col, lwd = 3)
-plot(df$InAppPurchaseAmount, resid(m1), pch = 16, cex = 0.6, col = pt_col, las = 1,
-     main = "(b) Residuals vs. x",
-     xlab = "In-app purchase amount (USD)", ylab = "Residuals (minutes)")
-abline(h = 0, col = line_col, lwd = 3)
-invisible(dev.off())
+# Figure 2a: residuals vs. fitted values
+p2 <- ggplot(df, aes(x = fitted(m1), y = resid(m1))) +
+  geom_point(color = "steelblue", alpha = 0.35) +
+  geom_hline(yintercept = 0, color = "red", linewidth = 1) +
+  labs(title = "Residuals vs. fitted",
+       x = "Fitted values (minutes)",
+       y = "Residuals (minutes)") +
+  theme_minimal()
+p2
+ggsave("figures/fig2_resid_fitted.png", p2, width = 8, height = 5, dpi = 220)
+
+
+# Figure 2b: residuals vs. x
+p3 <- ggplot(df, aes(x = InAppPurchaseAmount, y = resid(m1))) +   # changed: x
+  geom_point(color = "steelblue", alpha = 0.35) +
+  geom_hline(yintercept = 0, color = "red", linewidth = 1) +
+  labs(title = "Residuals vs. x",                                 # changed: title
+       x = "In-app purchase amount (USD)",                        # changed: axis name
+       y = "Residuals (minutes)") +
+  theme_minimal()
+p3
+ggsave("figures/fig2_resid_x.png", p3, width = 8, height = 5, dpi = 220)  # changed: file name
+
+# Figure 2c: residuals vs. x, zoomed in on players who spent up to $20
+p3_zoom <- p3 +
+  coord_cartesian(xlim = c(0, 20)) +
+  labs(title = "Residuals vs. x, up to $20")
+p3_zoom
+ggsave("figures/fig2_resid_zoom.png", p3_zoom, width = 8, height = 5, dpi = 220)
 
 # Numbers used in the discussion of the plots
 cat("\nMedian purchase amount:", round(median(df$InAppPurchaseAmount), 2), "\n")  # < $12
@@ -176,12 +204,16 @@ cat("95% CI:\n"); print(confint(m3))
 cat("Effect of a 10% increase in (1 + purchases):",
     round(coef(m3)[2] * log(1.1), 2), "minutes\n")                                 # about -0.08
 
-png("figures/fig3_log.png", width = 1950, height = 1020, res = 220)
-par(mar = c(4.5, 4.5, 1, 1))
-plot(df$log_purchase, df$TotalGameTime, pch = 16, cex = 0.6, col = pt_col, las = 1,
-     xlab = "log(1 + in-app purchase amount)", ylab = "Total game time (minutes)")
-abline(m3, col = line_col, lwd = 3)
-invisible(dev.off())
+# Figure 3: total game time vs. log(1 + purchases)
+p4 <- ggplot(df, aes(x = log_purchase, y = TotalGameTime)) +
+  geom_point(color = "steelblue", alpha = 0.35) +
+  geom_smooth(method = "lm", se = FALSE, color = "red") +
+  labs(title = "Log transformation",
+       x = "log(1 + in-app purchase amount)",
+       y = "Total game time (minutes)") +
+  theme_minimal()
+p4
+ggsave("figures/fig3_log.png", p4, width = 8, height = 5, dpi = 220)
 
 # ---- 9. Robustness: only players who made a purchase (Limitations) ----------
 buyers <- df[!no_purchase, ]
