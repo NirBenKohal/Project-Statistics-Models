@@ -15,15 +15,10 @@
 # =============================================================================
 
 # ---- 0. Packages -------------------------------------------------------------
-if (!requireNamespace("readxl", quietly = TRUE)) install.packages("readxl")
+# Run once if needed: install.packages(c("readxl", "ggplot2", "dplyr"))
 library(readxl)
-
-if (!requireNamespace("ggplot2", quietly = TRUE)) install.packages("ggplot2")
 library(ggplot2)
-
-if (!requireNamespace("dplyr", quietly = TRUE)) install.packages("dplyr")
 library(dplyr)
-
 
 dir.create("figures", showWarnings = FALSE)
 
@@ -216,75 +211,6 @@ p4
 ggsave("figures/fig3_log.png", p4, width = 8, height = 5, dpi = 220)
 
 # ---- 9. Robustness: only players who made a purchase (Limitations) ----------
-buyers <- df[!no_purchase, ]
-cat("\nPlayers who made a purchase:", nrow(buyers), "\n")                          # 2,888
-r1 <- lm(TotalGameTime ~ InAppPurchaseAmount, data = buyers)
-r2 <- lm(TotalGameTime ~ FirstPurchaseDaysAfterInstall, data = buyers)
-cat("Main slope p-value:", round(summary(r1)$coefficients[2, 4], 3), "\n")         # 0.934
-cat("Additional slope p-value:", round(summary(r2)$coefficients[2, 4], 3), "\n")   # 0.307
-
-cat("\nDone. Figures and Table 1 are in the 'figures' folder.\n")
-
-
-# ===== זום על השחקנים שהוציאו סכום נמוך =====
-# מניח שכבר קיימים df (הנתונים) ו-m1 (הרגרסיה הפשוטה של y על x)
-
-limit <- 20                         # הגבול העליון של הזום בדולרים. אפשר לשנות ל-50, 100 וכו'
-small <- df$InAppPurchaseAmount <= limit
-# וקטור TRUE/FALSE: TRUE לכל שחקן שהוציא עד הגבול
-
-cat("Players up to $", limit, ":", sum(small),
-    "(", round(100 * mean(small)), "% )\n")
-# מדפיס כמה שחקנים בזום ואיזה אחוז הם מכלל השחקנים
-# sum סופר את ה-TRUE, ו-mean נותן את השיעור שלהם
-
-# ----- גרף 1: פיזור y מול x, כל השחקנים לעומת הזום -----
-par(mfrow = c(1, 2))                # מחלק את חלון הגרף לשורה אחת ושתי עמודות
-
-dir.create("figures", showWarnings = FALSE)   # יוצר את התיקייה אם היא לא קיימת
-png("figures/fig1_zoom.png", width = 2200, height = 1000, res = 220)
-# פותח קובץ תמונה: מעכשיו הציור נכנס אליו ולא למסך
-
-plot(df$InAppPurchaseAmount, df$TotalGameTime,   # x על הציר האופקי, y על האנכי
-     pch = 16, cex = 0.6,                        # נקודות מלאות וקטנות
-     main = "(a) All players",                   # כותרת הגרף
-     xlab = "In-app purchase amount (USD)",      # שם הציר האופקי
-     ylab = "Total game time (minutes)")         # שם הציר האנכי
-abline(m1, col = "red", lwd = 3)                 # מוסיף את קו הרגרסיה באדום ועבה
-
-plot(df$InAppPurchaseAmount[small], df$TotalGameTime[small],
-     # [small] משאיר רק את השחקנים שבזום
-     pch = 16, cex = 0.6,
-     main = paste0("(b) Zoom: up to $", limit), # paste0 מחבר טקסט ומספר לכותרת אחת
-     xlab = "In-app purchase amount (USD)",
-     ylab = "Total game time (minutes)")
-abline(m1, col = "red", lwd = 3)    # אותו קו בדיוק מהרגרסיה על כל השחקנים, לא רגרסיה חדשה
-dev.off()                                     # סוגר ושומר את הקובץ
-
-
-# ----- גרף 2: שאריות מול x, כל השחקנים לעומת הזום -----
-par(mfrow = c(1, 2))                # שוב שני גרפים זה לצד זה
-
-dir.create("figures", showWarnings = FALSE)   # יוצר את התיקייה אם היא לא קיימת
-png("figures/fig2_zoom.png", width = 2200, height = 1000, res = 220)
-# פותח קובץ תמונה: מעכשיו הציור נכנס אליו ולא למסך
-
-plot(df$InAppPurchaseAmount, resid(m1),          # resid(m1) מחזיר את השאריות של המודל
-     pch = 16, cex = 0.6,
-     main = "(a) Residuals vs. x",
-     xlab = "In-app purchase amount (USD)",
-     ylab = "Residuals (minutes)")
-abline(h = 0, col = "red", lwd = 3) # קו אופקי ב-0: השאריות אמורות להתפזר סביבו באופן אחיד
-
-plot(df$InAppPurchaseAmount[small], resid(m1)[small],
-     # גם כאן מסננים את x ואת השאריות לאותם שחקנים
-     pch = 16, cex = 0.6,
-     main = paste0("(b) Zoom: up to $", limit),
-     xlab = "In-app purchase amount (USD)",
-     ylab = "Residuals (minutes)")
-abline(h = 0, col = "red", lwd = 3)
-dev.off()                                     # סוגר ושומר את הקובץ
-
-
-par(mfrow = c(1, 1))                # מחזיר את החלון לגרף אחד, כדי שגרפים הבאים לא יתחלקו
-
+buyers <- filter(df, FirstPurchaseDaysAfterInstall > 0)
+summary(lm(TotalGameTime ~ InAppPurchaseAmount, data = buyers))           # p = 0.934
+summary(lm(TotalGameTime ~ FirstPurchaseDaysAfterInstall, data = buyers)) # p = 0.307
