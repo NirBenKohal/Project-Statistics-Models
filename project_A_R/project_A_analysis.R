@@ -24,104 +24,35 @@ dir.create("figures", showWarnings = FALSE)
 
 # ---- 1. Load data ------------------------------------------------------------
 df <- read_excel("data/Template ProjectSMN.xlsx")
-df <- as.data.frame(df)
+nrow(df)   # 3,024 players
 
-cat("Observations (rows):", nrow(df), "\n")            # 3,024
-str(df)
-
-# Quick checks on the prepared data
-cat("TotalGameTime = SessionCount * AverageSessionLength? max diff:",
-    max(abs(df$SessionCount * df$AverageSessionLength - df$TotalGameTime)), "\n")
-cat("Duplicate players:", sum(duplicated(df$UserID)), "\n")
-
-# ---- 2. Missing values and observations after cleaning (A1) -----------------
+# ---- 2. Missing values (A1) --------------------------------------------------
 vars_used <- c("TotalGameTime", "InAppPurchaseAmount",
                "FirstPurchaseDaysAfterInstall", "Age", "Device")
-cat("\nMissing values per variable:\n")
-print(colSums(is.na(df[, vars_used])))                 # Age 60, Device 60
+colSums(is.na(df[, vars_used]))            # Age 60, Device 60
+nrow(na.omit(df[, vars_used]))             # 2,905 complete players
+sum(df$FirstPurchaseDaysAfterInstall == 0) # 136 without a purchase
+sum(df$InAppPurchaseAmount == 0)           # 137 with amount 0
 
-n_A2 <- sum(complete.cases(df[, c("TotalGameTime", "InAppPurchaseAmount",
-                                  "FirstPurchaseDaysAfterInstall")]))
-n_all <- sum(complete.cases(df[, vars_used]))
-cat("Players used in the A2 regressions:", n_A2, "\n")       # 3,024
-cat("Players with a value in all planned variables:", n_all, "\n")  # 2,905
+# ---- 3. Summary statistics (A1) ----------------------------------------------
+summary(df[, vars_used])                   # mean, min, max
+sd(df$TotalGameTime)
+sd(df$InAppPurchaseAmount)
+sd(df$FirstPurchaseDaysAfterInstall)
+sd(df$Age, na.rm = TRUE)                   # ignore missing ages
+prop.table(table(df$Device))               # Android 58.6%, iOS 41.4%
 
-# Players who did not make a purchase
-no_purchase <- df$FirstPurchaseDaysAfterInstall == 0
-cat("Players who did not make a purchase (day = 0):", sum(no_purchase), "\n")      # 136
-cat("Players with purchase amount 0:", sum(df$InAppPurchaseAmount == 0), "\n")     # 137
-# The extra player has a recorded purchase of $0 (day of first purchase is not 0):
-print(df[df$InAppPurchaseAmount == 0 & !no_purchase,
-         c("UserID", "InAppPurchaseAmount", "FirstPurchaseDaysAfterInstall")])
-
-# Impossible values check
-cat("Any negative values?",
-    any(df[, c("TotalGameTime", "InAppPurchaseAmount", "Age")] < 0, na.rm = TRUE), "\n")
-
-# ---- 3. Summary statistics table (A1) ---------------------------------------
-summ <- function(x) c(N = sum(!is.na(x)), Mean = mean(x, na.rm = TRUE),
-                      SD = sd(x, na.rm = TRUE), Min = min(x, na.rm = TRUE),
-                      Max = max(x, na.rm = TRUE))
-summary_table <- t(sapply(df[, c("TotalGameTime", "InAppPurchaseAmount", "Age",
-                                 "FirstPurchaseDaysAfterInstall")], summ))
-cat("\nTable: summary statistics\n")
-print(round(summary_table, 2))
-
-cat("\nDevice (categorical):\n")
-print(table(df$Device))
-print(round(100 * prop.table(table(df$Device)), 1))      # Android 58.6%, iOS 41.4%
-
-# ---- 4. Main regression (A2, Step 2) ----------------------------------------
-# TotalGameTime_i = b0 + b1 * InAppPurchaseAmount_i + u_i
+# ---- 4. Main regression (A2, Step 2) -----------------------------------------
 m1 <- lm(TotalGameTime ~ InAppPurchaseAmount, data = df)
 summary(m1)
-cat("95% CI:\n"); print(confint(m1))
+confint(m1)   # 95% confidence interval
 
-b1 <- coef(m1)["InAppPurchaseAmount"]
-cat("\nSlope:", format(round(b1, 4), scientific = FALSE), "minutes per dollar\n")
-cat("Predicted difference for $100 more:", round(100 * b1, 2), "minutes\n")
-cat("p-value:", round(summary(m1)$coefficients[2, 4], 3), "\n")
-cat("R-squared:", signif(summary(m1)$r.squared, 2), "\n")
-
-
-# ---- 5. Additional regression (A2, Step 3) ----------------------------------
-# TotalGameTime_i = a0 + a1 * FirstPurchaseDaysAfterInstall_i + v_i
+# ---- 5. Additional regression (A2, Step 3) -----------------------------------
 m2 <- lm(TotalGameTime ~ FirstPurchaseDaysAfterInstall, data = df)
 summary(m2)
-cat("95% CI:\n"); print(confint(m2))
+confint(m2)
 
-# ---- 6. Table 1: both regressions in one table ------------------------------
-# One column per model, SE in parentheses under each coefficient,
-# blank cell when a predictor is not in the model, R2 and N at the bottom.
-fmt_cell <- function(model, term, digits) {
-  cf <- summary(model)$coefficients
-  if (!term %in% rownames(cf)) return(c("", ""))
-  c(formatC(cf[term, 1], format = "f", digits = digits),
-    paste0("(", formatC(cf[term, 2], format = "f", digits = digits), ")"))
-}
-rows <- list(
-  c("InAppPurchaseAmount (USD)", 4),
-  c("FirstPurchaseDaysAfterInstall (days)", 4),
-  c("(Intercept)", 2)
-)
-terms <- c("InAppPurchaseAmount", "FirstPurchaseDaysAfterInstall", "(Intercept)")
-tab <- NULL
-for (k in seq_along(terms)) {
-  d <- as.numeric(rows[[k]][2])
-  c1 <- fmt_cell(m1, terms[k], d); c2 <- fmt_cell(m2, terms[k], d)
-  tab <- rbind(tab, c(rows[[k]][1], c1[1], c2[1]), c("", c1[2], c2[2]))
-}
-tab <- rbind(tab,
-  c("R-squared", formatC(summary(m1)$r.squared, format = "f", digits = 6),
-                 formatC(summary(m2)$r.squared, format = "f", digits = 6)),
-  c("Observations", nobs(m1), nobs(m2)))
-colnames(tab) <- c("Outcome: TotalGameTime (minutes)", "(1) Main", "(2) Additional")
-cat("\nTable 1. Simple regressions of total game time\n")
-print(noquote(tab), right = FALSE)
-cat("Standard errors in parentheses.\n")
-write.csv(tab, "figures/table1_regressions.csv", row.names = FALSE)
-
-# ---- 7. Diagnostic plots (A2, Step 4) ---------------------------------------
+# ---- 6. Diagnostic plots (A2, Step 4) ---------------------------------------
 
 # Figure 1: scatter plot with the regression line
 p1 <- ggplot(df, aes(x = InAppPurchaseAmount, y = TotalGameTime)) +
@@ -132,7 +63,7 @@ p1 <- ggplot(df, aes(x = InAppPurchaseAmount, y = TotalGameTime)) +
        y = "Total game time (minutes)") +
   theme_minimal()
 
-# Same plot, zoomed in on players who spent up to $20
+# Figure 1a: Same plot, zoomed in on players who spent up to $20
 p1_zoom <- p1 +
   coord_cartesian(xlim = c(0, 20)) +
   labs(title = "Zoom: up to $20")
@@ -142,11 +73,10 @@ p1
 p1_zoom
 
 # Save the plots
-ggsave("figures/fig1_scatter.png", p1, width = 8, height = 5, dpi = 220)
-ggsave("figures/fig1_zoom.png", p1_zoom, width = 8, height = 5, dpi = 220)
+ggsave("figures/fig1_allplayers.png", p1, width = 8, height = 5, dpi = 220)
+ggsave("figures/fig1a_allplayers_zoom.png", p1_zoom, width = 8, height = 5, dpi = 220)
 
-# Figure 2: residuals vs fitted (a) and residuals vs x (b)
-# Figure 2a: residuals vs. fitted values
+# Figure 2: residuals vs. fitted values
 p2 <- ggplot(df, aes(x = fitted(m1), y = resid(m1))) +
   geom_point(color = "steelblue", alpha = 0.35) +
   geom_hline(yintercept = 0, color = "red", linewidth = 1) +
@@ -158,7 +88,7 @@ p2
 ggsave("figures/fig2_resid_fitted.png", p2, width = 8, height = 5, dpi = 220)
 
 
-# Figure 2b: residuals vs. x
+# Figure 2a: residuals vs. x
 p3 <- ggplot(df, aes(x = InAppPurchaseAmount, y = resid(m1))) +   # changed: x
   geom_point(color = "steelblue", alpha = 0.35) +
   geom_hline(yintercept = 0, color = "red", linewidth = 1) +
@@ -167,37 +97,38 @@ p3 <- ggplot(df, aes(x = InAppPurchaseAmount, y = resid(m1))) +   # changed: x
        y = "Residuals (minutes)") +
   theme_minimal()
 p3
-ggsave("figures/fig2_resid_x.png", p3, width = 8, height = 5, dpi = 220)  # changed: file name
+ggsave("figures/fig2a_resid_x.png", p3, width = 8, height = 5, dpi = 220)  # changed: file name
 
-# Figure 2c: residuals vs. x, zoomed in on players who spent up to $20
+# Figure 2b: residuals vs. x, zoomed in on players who spent up to $20
 p3_zoom <- p3 +
   coord_cartesian(xlim = c(0, 20)) +
   labs(title = "Residuals vs. x, up to $20")
 p3_zoom
-ggsave("figures/fig2_resid_zoom.png", p3_zoom, width = 8, height = 5, dpi = 220)
+ggsave("figures/fig2b_resid_x_zoom.png", p3_zoom, width = 8, height = 5, dpi = 220)
 
 # Numbers used in the discussion of the plots
-cat("\nMedian purchase amount:", round(median(df$InAppPurchaseAmount), 2), "\n")  # < $12
-big <- df$InAppPurchaseAmount > 500
-cat("Players who spent more than $500:", sum(big),
-    "(", round(100 * mean(big), 1), "% )\n")                                      # 63 (2.1%)
-m1_small <- lm(TotalGameTime ~ InAppPurchaseAmount, data = df[!big, ])
-cat("Slope without them:", round(coef(m1_small)[2], 3),
-    " p =", round(summary(m1_small)$coefficients[2, 4], 3), "\n")                 # -0.017, 0.428
-cat("Residual SD, spent <= $500:", round(sd(resid(m1)[!big])), "minutes\n")        # 109
-cat("Residual SD, spent > $500:", round(sd(resid(m1)[big])), "minutes\n")          # 118
-cat("Residual range:", round(range(resid(m1))), "\n")                              # -191, 530
-cat("Fitted values range:", round(range(fitted(m1)), 1), "\n")                     # 202-204
-cat("Game time range:", range(df$TotalGameTime), "\n")                             # 11-732
+df$residual <- resid(m1)
+small <- filter(df, InAppPurchaseAmount <= 20)
+usual <- filter(df, InAppPurchaseAmount <= 500)
+big   <- filter(df, InAppPurchaseAmount > 500)
 
-# ---- 8. Optional transformation: log(1 + purchases) (A2, Step 5) ------------
+nrow(small) / nrow(df)            # 85% of players
+nrow(big)                         # 63 players
+median(df$InAppPurchaseAmount)    # less than $12
+sd(small$residual)                # 109
+sd(usual$residual)                # 109
+sd(big$residual)                  # 118
+range(df$residual)                # -191 to 530
+range(fitted(m1))                 # 202 to 204
+summary(lm(TotalGameTime ~ InAppPurchaseAmount, data = usual)) # p = 0.428
+
+# ---- 7. Optional transformation: log(1 + purchases) (A2, Step 5) ------------
 # log(1 + x) because some players have a purchase amount of 0
 df$log_purchase <- log(1 + df$InAppPurchaseAmount)
 m3 <- lm(TotalGameTime ~ log_purchase, data = df)
 summary(m3)
-cat("95% CI:\n"); print(confint(m3))
-cat("Effect of a 10% increase in (1 + purchases):",
-    round(coef(m3)[2] * log(1.1), 2), "minutes\n")                                 # about -0.08
+confint(m3)
+coef(m3)[2] * log(1.1)   # 10% more spending: about -0.08 minutes
 
 # Figure 3: total game time vs. log(1 + purchases)
 p4 <- ggplot(df, aes(x = log_purchase, y = TotalGameTime)) +
@@ -210,7 +141,7 @@ p4 <- ggplot(df, aes(x = log_purchase, y = TotalGameTime)) +
 p4
 ggsave("figures/fig3_log.png", p4, width = 8, height = 5, dpi = 220)
 
-# ---- 9. Robustness: only players who made a purchase (Limitations) ----------
+# ---- 8. Robustness: only players who made a purchase (Limitations) ----------
 buyers <- filter(df, FirstPurchaseDaysAfterInstall > 0)
 summary(lm(TotalGameTime ~ InAppPurchaseAmount, data = buyers))           # p = 0.934
 summary(lm(TotalGameTime ~ FirstPurchaseDaysAfterInstall, data = buyers)) # p = 0.307
